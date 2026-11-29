@@ -165,7 +165,10 @@ footer .book em{font-style:normal;background:#fff;color:var(--red);border-radius
 .hero.pics figcaption{position:absolute;left:0;right:0;bottom:0;padding:18px 12px 6px;background:linear-gradient(transparent,rgba(0,0,0,.75));font-size:20px;color:#fff}
 
 /* ---------- look 4: the two printed menu cards side by side ---------- */
-#photos{display:none}
+#photos,#fixedimg{display:none}
+/* look: the fixed menu picture the owner approved, filling the screen (prices in it do not follow the admin) */
+.look-image #stage>*:not(#fixedimg){display:none}
+.look-image #fixedimg{display:block;position:absolute;inset:0;width:1920px;height:1080px}
 .look-photos #stage{background:#10A1BC}
 .look-photos #stage>*:not(#photos){display:none}
 .look-photos #photos{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:28px}
@@ -177,6 +180,7 @@ footer .book em{font-style:normal;background:#fff;color:var(--red);border-radius
 <body>
 <div id="fit"><div id="stage">
   <img class="wm" src="img/logo-pin.svg" alt="">
+  <img id="fixedimg" src="img/menu-board.png" alt="Cheesy Pizza menu">
   <div id="photos"><img src="img/menu-card-2.jpg" alt="Cheesy Pizza menu, toppings and drinks"><img src="img/menu-card-1.jpg" alt="Cheesy Pizza menu, pizzas and sides"></div>
   <header>
     <img class="logo" src="img/logo-pin.svg" alt="">
@@ -210,9 +214,9 @@ footer .book em{font-style:normal;background:#fff;color:var(--red);border-radius
 const $=s=>document.querySelector(s),Q=new URLSearchParams(location.search);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let D=null;
-/* three looks: ?look=classic (default, one wide menu), cards (two menu cards side by side, like the printed ones), dark (dark board with photos),
+/* looks: the fixed menu picture (default, img/menu-board.png; its prices do not follow the admin), ?look=live or classic (one wide menu from the admin), cards (two menu cards side by side, like the printed ones), dark (dark board with photos),
    photos (the two printed menu cards as pictures, side by side; these do not follow the admin prices) */
-const LOOK=({'1':'classic','2':'cards','3':'dark','4':'photos'})[Q.get('look')]||(['cards','dark','photos'].includes(Q.get('look'))?Q.get('look'):'classic');
+const LOOK=({'1':'classic','2':'cards','3':'dark','4':'photos','5':'image','live':'classic'})[Q.get('look')]||(['classic','cards','dark','photos'].includes(Q.get('look'))?Q.get('look'):'image');
 document.documentElement.className='look-'+LOOK;
 /* the bottom of the right column: left empty (the owner asked for no pizza photo there), or on the dark board a few photos from the menu */
 function hero(menu){if(LOOK!=='dark')return '<div class="hero"></div>';
