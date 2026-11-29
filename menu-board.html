@@ -214,8 +214,8 @@ let D=null;
    photos (the two printed menu cards as pictures, side by side; these do not follow the admin prices) */
 const LOOK=({'1':'classic','2':'cards','3':'dark','4':'photos'})[Q.get('look')]||(['cards','dark','photos'].includes(Q.get('look'))?Q.get('look'):'classic');
 document.documentElement.className='look-'+LOOK;
-/* the bottom of the right column: a pizza photo, or on the dark board a few photos from the menu */
-function hero(menu){if(LOOK!=='dark')return '<div class="hero"><img src="img/hero-pizza.webp" alt=""></div>';
+/* the bottom of the right column: left empty (the owner asked for no pizza photo there), or on the dark board a few photos from the menu */
+function hero(menu){if(LOOK!=='dark')return '<div class="hero"></div>';
   const seen=new Set(),pics=menu.filter(m=>m.img&&!seen.has(m.img)&&seen.add(m.img)).sort((a,b)=>(b.cat==='pizza')-(a.cat==='pizza')).slice(0,4);
   return `<div class="hero pics">${pics.map(m=>`<figure><img src="img/${esc(m.img)}.jpg" alt="" onerror="this.parentNode.remove()"><figcaption class="os">${esc(m.name)}</figcaption></figure>`).join('')}</div>`}
 
