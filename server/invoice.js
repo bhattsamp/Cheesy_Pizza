@@ -2,7 +2,7 @@
 // Layout follows a standard Indian restaurant tax invoice; GST lines appear only when the outlet
 // has a GSTIN and GST rate set. Menu prices include GST, so the tax is worked out of the total.
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const when = ts => new Date(ts).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+const when = ts => new Date(ts).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: '2-digit', hour: 'numeric', minute: '2-digit', hour12: true }).replace(',', '').replace(/\s*\b(am|pm)\b/gi, (_, m) => ' ' + m.toUpperCase());
 const PAY = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank transfer', wallet: 'Cheesy Wallet', zomato: 'Zomato', due: 'On account' };
 const TYPES = { delivery: 'Delivery', takeaway: 'Pick Up', dine: 'Dine In' };
 const money = n => (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '');

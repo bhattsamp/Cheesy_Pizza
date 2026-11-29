@@ -2704,6 +2704,10 @@ const SIZE_COLS=['#1a93a8','#0f2e36','#6b4fd0','#b76a00','#d23f35'];
 const sizeColor=id=>{const i=S.sizes.findIndex(s=>s.id===id);return (S.sizes[i]||{}).color||SIZE_COLS[Math.max(0,i)%SIZE_COLS.length]};
 const topsText=t=>{const c={};(t||[]).forEach(x=>c[x]=(c[x]||0)+1);return Object.entries(c).map(([n,q])=>n+(q>1?' ×'+q:''))};
 const hr12=h=>((h+11)%12)+1;
+// An opening or closing hour is 0-24; 0 is 12 AM (midnight), so only a missing value falls back
+const hrOr=(...v)=>{for(const x of v){if(x!==''&&x!=null&&!isNaN(+x))return +x}};
+// Every time on every screen reads in 12-hour form with capital AM / PM (10:30 PM)
+const AMPM=s=>String(s).replace(/\s*\b(am|pm)\b/gi,(_,m)=>' '+m.toUpperCase());
 const hoursText=()=>hr12(OPEN_H)+'–'+hr12(CLOSE_H);
 const noteText=l=>[...(l.notes||[]),l.note].filter(Boolean).join(' · ');
 
@@ -3017,11 +3021,11 @@ const cur=()=>S.outlets.find(o=>o.id===S.cur&&isLive(o))||liveOutlets()[0]||S.ou
 const delOn=(o=cur())=>!!(o&&o.deliveryOn);
 const typesOn=()=>Object.entries(TYPES).filter(([k])=>k!=='delivery'||delOn());
 const outletOf=o=>S.outlets.find(x=>x.id===o.outletId)||cur();
-const fmtTime=ts=>ts?new Date(ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):'';
+const fmtTime=ts=>ts?AMPM(new Date(ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',hour12:true})):'';
 const fmtDate=ds=>new Date(ds+'T12:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 const fmtPhone=p=>{p=String(p||'');return p.length===10?p.slice(0,5)+' '+p.slice(5):p};
 // Opening hours: each outlet can set its own in Admin → Home page; otherwise the shop-wide setting
-function syncHours(){const o=S&&S.outlets&&cur();OPEN_H=+(o&&o.openHour)||S.config.openHour||12;CLOSE_H=+(o&&o.closeHour)||S.config.closeHour||22}
+function syncHours(){const o=S&&S.outlets&&cur();OPEN_H=hrOr(o&&o.openHour,S.config.openHour,12);CLOSE_H=hrOr(o&&o.closeHour,S.config.closeHour,22)}
 const HOME_MAX=6;
 const isOpen=()=>{const h=new Date().getHours();return h>=OPEN_H&&h<CLOSE_H};
 const doneLabel=t=>t==='delivery'?'Delivered':t==='dine'?'Served':t==='zomato'?'Picked by Zomato':'Picked up';
@@ -3335,7 +3339,7 @@ function nmBadge(){return`<div class="nm-badge" role="img" aria-label="No mayonn
 const PRIVACY_URL='https://github.com/bhattsamp/Cheesy_Pizza/blob/main/PRIVACY.md';
 const SHOP_ADDR='B/H Gopi Cinema, Maniyani Khad, Anand, Gujarat';
 const RM=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-const hrText=h=>hr12(h)+':00 '+(h===12?'noon':h<12?'am':'pm');
+const hrText=h=>hr12(h)+':00 '+(h<12||h===24?'AM':'PM');
 const fromPrice=m=>m.cat==='pizza'?Math.min(...S.sizes.map(s=>+m.prices[s.id]).filter(Boolean)):m.price;
 const shopAddr=o=>o.area&&o.area!=='Set your address'?o.area:SHOP_ADDR;
 const brandWord='<img class="bp-logo" src="img/logo-lockup.png" alt="Cheesy Pizza · Really Cheesy...!" width="1121" height="300">';
@@ -3396,7 +3400,7 @@ function renderHome2(){
       <div class="hm-title"><h1>CHEESY PIZZA<sup>™</sup></h1><p class="hm-nomayo">(No Mayonnaise Products)</p>${nmBadge()}</div>
       <div class="hm-contact"><span class="hm-veg"><span class="veg"></span> PURE VEG.</span>
         <a class="hm-phone num" href="tel:+91${esc(ph)}">☎ ${esc(fmtPhone(ph))}</a>
-        <div class="hm-time"><b>TIME</b>${hr12(OPEN_H)}:00 NOON to ${hr12(CLOSE_H)}:00 PM</div>
+        <div class="hm-time"><b>TIME</b>${hrText(OPEN_H)} to ${hrText(CLOSE_H)}</div>
         <span class="chip ${open?'ready':'cancelled'}">${open?'Open now':'Closed now'}</span></div>
     </div>
     <div class="hm-feat"><span>FRESH DOUGH</span><span>LIVE PIZZA</span><span>SOFT BASE</span><span>HAND STRETCHED</span></div>
@@ -4052,7 +4056,7 @@ function billLines(b){
 function slots(){
   const out=[];const d=new Date();d.setSeconds(0,0);d.setMinutes(Math.ceil((d.getMinutes()+45)/15)*15);
   if(d.getHours()<OPEN_H){d.setHours(OPEN_H,15)}
-  while(d.getHours()<CLOSE_H&&out.length<24){out.push(d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}));d.setMinutes(d.getMinutes()+15)}
+  while(d.getHours()<CLOSE_H&&out.length<24){out.push(fmtTime(d));d.setMinutes(d.getMinutes()+15)}
   return out;
 }
 const liveCodes=()=>activeOffers(new Date().getDay()).filter(o=>o.type==='code');
@@ -4201,6 +4205,8 @@ function renderPOS(){
   const su=staff();if(!su)return renderLogin();
   // The owner can rename menu sections and switch them off for everyone (kept in one hidden S.cats record)
   const nv=navCfg(),roleTabs=TABS.filter(([k])=>ROLE_TABS[su.role].includes(k)&&(k!=='trips'||delOn()||su.role==='rider')).map(([k,n])=>[k,(nv.names||{})[k]||n]);
+  // The kitchen's own login lists its sections in its own order: Kitchen first, then Parcel (counter)
+  if(su.role==='kitchen')roleTabs.sort((a,b)=>ROLE_TABS.kitchen.indexOf(a[0])-ROLE_TABS.kitchen.indexOf(b[0]));
   let allowed=roleTabs.filter(([k])=>NAV_LOCK.includes(k)||!(nv.off||[]).includes(k));if(!allowed.length)allowed=roleTabs;if(!allowed.some(([k])=>k===U.pos.tab))U.pos.tab=(su.role==='kitchen'&&allowed.some(([k])=>k==='kitchen')?'kitchen':allowed[0][0]);
   const mine=liveOrders();
   const k=mine.filter(o=>o.status==='placed'||o.status==='preparing').length;
@@ -4400,7 +4406,7 @@ const tableClass=run=>!run?'':run.paid?'paidt':partPaid(run)?'part':'busy';
 // No. of persons at a dine-in table (o.guests). Optional on every screen; a running table's count can change.
 const gstTxt=o=>+o.guests?'👥 '+(+o.guests):'';
 const gstStep=(g,req)=>`<div class="gstep"><span class="lbl">No. of persons${req?' (optional)':''}</span><div class="qty"><button data-act="pos-gst" data-v="-1" aria-label="One person less" ${g>0?'':'disabled'}>−</button><span class="num gstn">${g||'–'}</span><button data-act="pos-gst" data-v="1" aria-label="One person more">+</button></div><span class="gquick">${[2,3,4,6].map(n=>`<button data-act="pos-gst" data-set="${n}" aria-pressed="${g===n}" class="num">${n}</button>`).join('')}</span></div>`;
-const bookWhen=h=>h&&h.at?new Date(h.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+const bookWhen=h=>h&&h.at?AMPM(new Date(h.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true})):'';
 function tablePicker(P){
   const n=+cur().tables||8;
   return `<div class="lbl">Table</div><div class="tlegend"><span><i style="background:var(--bad)"></i>Not paid</span><span><i style="background:var(--warn)"></i>Part paid</span><span><i style="background:var(--ok)"></i>Paid</span><span><i style="background:var(--plum,#6a4fc9)"></i>Booked</span></div><div class="tables">${[...Array(n)].map((_,i)=>{const t=String(i+1);const {run,hold}=tableState(t);
@@ -4899,7 +4905,7 @@ function kotText(o,round){
 }
 /* WhatsApp messages for a bill: the invoice with its link, then a thank-you. They open WhatsApp
    ready to send (free); WhatsApp only sends by itself through Meta's paid Business API. */
-const waDate=ts=>{const d=new Date(ts),p=n=>String(n).padStart(2,'0');return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`};
+const waDate=ts=>{const d=new Date(ts),p=n=>String(n).padStart(2,'0');return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${fmtTime(d)}`};
 const invoiceUrl=o=>/^https?:/.test(location.protocol)?location.origin+'/b/'+encodeURIComponent(o.id):'';
 function waInvoice(o){const out=outletOf(o),shop='CHEESY PIZZA '+String(out.name||'').toUpperCase(),url=invoiceUrl(o);
   return `Dear ${(o.customer.name||'Customer').trim().toUpperCase()},\n\nThank you for your recent order at ${shop}!\nYour invoice is now available. 🪄\n\n💰 Amount : *Rs.${o.total}*\n📅 Date : ${waDate(o.ts)}${url?'\n🔗 View Invoice : '+url:''}\n\nHow was your experience with your order at *${shop}* today?${reviewUrl(out)?'\n⭐ Please leave us a review : '+reviewUrl(out):''}`}
@@ -5539,7 +5545,7 @@ function vSalesMain(){
   <div class="card" style="padding:14px;margin-top:12px"><div class="grp-h" style="margin-bottom:8px">Payment split</div>
     <div class="split">${cols.map(k=>s.tot?`<i style="width:${s.by[k]/s.tot*100}%;background:${PAYCOL[k]}" title="${PAY[k]} ${rs(s.by[k])}"></i>`:'').join('')}</div>
     <div class="row small" style="margin-top:8px">${cols.map(k=>`<span><span class="sw" style="background:${PAYCOL[k]}"></span> ${PAY[k]} ${s.tot?Math.round(s.by[k]/s.tot*100):0}%</span>`).join('')}</div></div>
-  <div class="card" style="padding:14px;margin-top:12px"><div class="grp-h">Sale by hour</div><div class="bars">${(()=>{const hmx=Math.max(1,...Object.values(s.hours));return [...Array(11)].map((_,i)=>{const h=12+i;const v=s.hours[h]||0;return `<div class="bar"><b class="num">${v?(v/1000).toFixed(1)+'k':''}</b><i style="height:${v/hmx*120}px"></i><span>${h>12?h-12:h}${h>=12?'pm':'am'}</span></div>`}).join('')})()}</div></div>
+  <div class="card" style="padding:14px;margin-top:12px"><div class="grp-h">Sale by hour</div><div class="bars">${(()=>{const hmx=Math.max(1,...Object.values(s.hours));return [...Array(Math.max(1,CLOSE_H-OPEN_H))].map((_,i)=>{const h=OPEN_H+i;const v=s.hours[h]||0;return `<div class="bar"><b class="num">${v?(v/1000).toFixed(1)+'k':''}</b><i style="height:${v/hmx*120}px"></i><span>${hr12(h)}${h<12?'AM':'PM'}</span></div>`}).join('')})()}</div></div>
   <div class="two" style="margin-top:12px">
     <div class="card" style="padding:14px"><div class="grp-h">Last 7 days</div>
       <div class="bars">${days.map(x=>`<div class="bar ${x.d===d?'cur':''}"><b class="num">${x.t?(x.t/1000).toFixed(1)+'k':''}</b><i style="height:${x.t/mx*120}px"></i><span>${new Date(x.d+'T12:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric'})}</span></div>`).join('')}</div>
@@ -5599,7 +5605,7 @@ function repTables(r,cur){const C=cur||rs;// shared by the screen, Excel and PDF
    types:{h:['Order type','Orders','Amount'],rows:Object.entries(r.types).map(([k,x])=>[TYPES[k]||k,x.n,C(x.a)])},
    who:{h:['Billed by','Orders','Total','Cash','UPI','Other'],rows:Object.entries(r.who).sort((a,b)=>b[1].a-a[1].a).map(([n,x])=>[n,x.n,C(x.a),C(x.cash),C(x.upi),C(x.other)])},
    offers:{h:['Offer','Times used','Discount given'],rows:Object.entries(r.offers).map(([n,x])=>[n,x.n,C(x.a)])},
-   hours:{h:['Hour','Orders','Amount'],rows:Object.keys(r.hours).map(Number).sort((a,b)=>a-b).map(h=>[`${h%12||12}${h<12?'am':'pm'} to ${(h+1)%12||12}${h+1<12||h+1===24?'am':'pm'}`,r.hours[h].n,C(r.hours[h].a)])},
+   hours:{h:['Hour','Orders','Amount'],rows:Object.keys(r.hours).map(Number).sort((a,b)=>a-b).map(h=>[`${h%12||12} ${h<12?'AM':'PM'} to ${(h+1)%12||12} ${h+1<12||h+1===24?'AM':'PM'}`,r.hours[h].n,C(r.hours[h].a)])},
    canc:{h:['No.','Date','Time','Customer','Amount','Was paid','Cancelled by, time, reason'],rows:r.canc.map(o=>[o.no,fmtDate(o.date),fmtTime(o.ts),o.customer.name||'Walk-in',C(o.total),o.paid?payName(o):'No',cancelNote(o)||''])},
    unpaid:{h:['No.','Date','Customer','Phone','Amount','Status'],rows:r.unpaid.map(o=>[o.no,fmtDate(o.date),o.customer.name||'Walk-in',o.customer.phone||'',C(balanceOf(o)||o.total),o.pay.mode==='due'?'Baki':'Not paid'])},
    exps:{h:['Date','Time','Outlet','For what','Paid by','Amount'],rows:r.days.flatMap(x=>S.outlets.filter(o=>r.sc==='all'||o.id===S.cur).flatMap(o=>expList(x.d,o).map(e=>[fmtDate(x.d),fmtTime(e.at),o.name,e.what,e.by,C(e.amt)])))},
@@ -5962,7 +5968,7 @@ function vHomeAdm(){
   <div class="card" style="padding:14px;margin-bottom:12px;display:flex;flex-direction:column;gap:12px">
     <div class="grp-h">Address and timing</div>
     ${liveOutlets().map(o=>`<div class="row" style="align-items:flex-end;gap:10px"><div class="field grow" style="min-width:220px"><label for="ha-${o.id}">${esc(o.name)} · address</label><input class="inp" id="ha-${o.id}" data-ou="${o.id}" data-f="area" value="${esc(o.area)}" ${own?'':'readonly'}></div>
-      <div class="field"><label>Opens at</label>${hr(o,'openHour',+o.openHour||S.config.openHour||12)}</div><div class="field"><label>Closes at</label>${hr(o,'closeHour',+o.closeHour||S.config.closeHour||22)}</div></div>`).join('')}
+      <div class="field"><label>Opens at</label>${hr(o,'openHour',hrOr(o.openHour,S.config.openHour,12))}</div><div class="field"><label>Closes at</label>${hr(o,'closeHour',hrOr(o.closeHour,S.config.closeHour,22))}</div></div>`).join('')}
   </div>
   <div class="card tw" style="margin-bottom:12px"><div class="grp-h" style="padding:14px 14px 0">Ekdum cheesy gallery · <span class="num">${n}</span> of ${HOME_MAX} picked</div>
     <p class="small muted" style="margin:4px 14px 0">Tick up to ${HOME_MAX} items to show in the sliding gallery. With none ticked, the site picks pizzas and sides with photos. Change the order in Menu &amp; sizes.</p>
@@ -6599,7 +6605,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{if(e.target.dataset?.ou&&e.target.dataset.f==='review')render()});
 // Admin → Home page: hours, the gallery picks (up to HOME_MAX) and best sellers
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
-  if(d.hh){const o=S.outlets.find(x=>x.id===d.hh);o[d.f]=+t.value;if((+o.closeHour||22)<=(+o.openHour||12))toast('Closing time is before opening time');save();render();toast(o.name+' hours saved')}
+  if(d.hh){const o=S.outlets.find(x=>x.id===d.hh);o[d.f]=+t.value;if(hrOr(o.closeHour,22)<=hrOr(o.openHour,12))toast('Closing time is before opening time');save();render();toast(o.name+' hours saved')}
   if(d.hm){const m=menuItem(d.hm);if(t.checked&&S.menu.filter(x=>x.home&&!x.off).length>=HOME_MAX){t.checked=false;toast('Up to '+HOME_MAX+' items. Untick one first.');return}m.home=t.checked;save();render();toast(m.name+(m.home?' added to':' removed from')+' Ekdum cheesy')}
   if(d.bs){const m=menuItem(d.bs);m.best=t.checked;save();render();toast(m.name+(m.best?' marked best seller':' no longer a best seller'))}});
 // Printer box: the auto-KOT tick is kept straight away for the chosen printer
@@ -7248,7 +7254,7 @@ function renderAccount(){
       <div class="card panel"><h3 style="font-size:22px">Add money</h3><div class="amts">${[200,500,1000,2000].map(v=>`<button data-act="topamt" data-v="${v}" aria-pressed="${amt===v}" class="num">${rs(v)}</button>`).join('')}</div>
         <div class="row"><input class="inp num" id="top-amt" type="number" min="50" value="${amt}" style="max-width:160px" aria-label="Amount"><button class="btn pri" data-act="topup">Add ${rs(amt)}${bonus?` + ${rs(bonus)} bonus`:''}</button></div>
         <div class="small muted">Add ₹1,000 or more and get 5% extra. Pay for orders from your wallet, and refunds for cancelled orders come back here instantly.</div></div></div>
-      <div class="card panel"><div class="grp-h">Transactions</div>${wt.map(t=>`<div class="tx"><span>${esc(t.note)}<div class="small muted">${new Date(t.ts).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</div></span><span class="num ${t.amt>=0?'pos':'neg'}">${t.amt>=0?'+':'−'}${rs(Math.abs(t.amt))}</span></div>`).join('')||'<div class="empty">No wallet activity yet.</div>'}</div>`;
+      <div class="card panel"><div class="grp-h">Transactions</div>${wt.map(t=>`<div class="tx"><span>${esc(t.note)}<div class="small muted">${AMPM(new Date(t.ts).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true}))}</div></span><span class="num ${t.amt>=0?'pos':'neg'}">${t.amt>=0?'+':'−'}${rs(Math.abs(t.amt))}</span></div>`).join('')||'<div class="empty">No wallet activity yet.</div>'}</div>`;
   }
   if(tab==='rewards'){
     const can=c.spinDate!==today();const bs=badgesFor(c.phone);const codes=[...c.myCodes.filter(x=>!x.used&&!(x.until&&today()>x.until)),...liveCodes().filter(x=>!codeBlock(x,c.phone))];

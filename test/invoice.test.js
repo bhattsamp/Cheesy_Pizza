@@ -19,7 +19,7 @@ test('invoice with GST works the tax out of the total', () => {
   assert.match(h, /Token No.<\/div><div class="v">4/);
   assert.match(h, /Vijay &lt;b&gt;/);
   assert.match(h, /FSSAI: 107240/);
-  assert.strictEqual(when(o.ts), '16/10/26 00:11');
+  assert.strictEqual(when(o.ts), '16/10/26 12:11 AM');
 });
 
 test('invoice without GSTIN shows no tax lines', () => {
