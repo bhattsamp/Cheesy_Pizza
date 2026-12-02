@@ -186,6 +186,38 @@ public class ThermalPrinterPlugin extends Plugin {
         return b.toByteArray();
     }
 
+    /**
+     * Opens a serial link to a Bluetooth printer. Tries the standard secure and insecure SPP
+     * sockets first, then RFCOMM channel 1 directly: many cheap 58 mm printers (PSF588, POS-58
+     * and similar) have a broken service record, so the UUID lookup fails even though the
+     * printer is listening on channel 1. Each method gets a second try after a short pause,
+     * since the first connect after pairing or waking the printer often times out.
+     */
+    @SuppressLint({"MissingPermission", "DiscouragedPrivateApi"})
+    private BluetoothSocket connectBt(BluetoothDevice d) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            for (int way = 0; way < 4; way++) {
+                BluetoothSocket s = null;
+                try {
+                    switch (way) {
+                        case 0: s = d.createRfcommSocketToServiceRecord(SPP); break;
+                        case 1: s = d.createInsecureRfcommSocketToServiceRecord(SPP); break;
+                        case 2: s = (BluetoothSocket) d.getClass().getMethod("createRfcommSocket", int.class).invoke(d, 1); break;
+                        default: s = (BluetoothSocket) d.getClass().getMethod("createInsecureRfcommSocket", int.class).invoke(d, 1); break;
+                    }
+                    s.connect();
+                    return s;
+                } catch (Exception e) {
+                    last = e;
+                    try { if (s != null) s.close(); } catch (Exception ignored) {}
+                }
+            }
+            Thread.sleep(800);
+        }
+        throw last;
+    }
+
     @SuppressLint("MissingPermission")
     private void sendBt(PluginCall call) {
         String address = call.getString("address", "");
@@ -199,15 +231,7 @@ public class ThermalPrinterPlugin extends Plugin {
             try {
                 a.cancelDiscovery();
                 BluetoothDevice d = a.getRemoteDevice(address);
-                try {
-                    s = d.createRfcommSocketToServiceRecord(SPP);
-                    s.connect();
-                } catch (Exception first) {
-                    // Some cheap printers only answer on the insecure channel
-                    try { if (s != null) s.close(); } catch (Exception ignored) {}
-                    s = d.createInsecureRfcommSocketToServiceRecord(SPP);
-                    s.connect();
-                }
+                s = connectBt(d);
                 OutputStream out = s.getOutputStream();
                 out.write(data);
                 out.flush();
