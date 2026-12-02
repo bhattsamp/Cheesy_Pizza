@@ -194,8 +194,9 @@ public class ThermalPrinterPlugin extends Plugin {
      * since the first connect after pairing or waking the printer often times out.
      */
     @SuppressLint({"MissingPermission", "DiscouragedPrivateApi"})
-    private BluetoothSocket connectBt(BluetoothDevice d) throws Exception {
+    private BluetoothSocket connectBt(BluetoothDevice d, StringBuilder log) throws Exception {
         Exception last = null;
+        String[] names = { "secure SPP", "insecure SPP", "channel 1", "insecure channel 1" };
         for (int attempt = 0; attempt < 2; attempt++) {
             for (int way = 0; way < 4; way++) {
                 BluetoothSocket s = null;
@@ -210,6 +211,7 @@ public class ThermalPrinterPlugin extends Plugin {
                     return s;
                 } catch (Exception e) {
                     last = e;
+                    log.append(names[way]).append(": ").append(describe(e)).append('\n');
                     try { if (s != null) s.close(); } catch (Exception ignored) {}
                 }
             }
@@ -218,28 +220,67 @@ public class ThermalPrinterPlugin extends Plugin {
         throw last;
     }
 
+    private static String describe(Throwable e) {
+        if (e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null) e = e.getCause();
+        return e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
+    }
+
+    /** Shows what went wrong on the phone itself, so a failed print can be diagnosed from a screenshot. */
+    private void showDetails(String text) {
+        if (getActivity() == null) return;
+        getActivity().runOnUiThread(() -> {
+            try {
+                new android.app.AlertDialog.Builder(getActivity())
+                    .setTitle("Printer details")
+                    .setMessage(text)
+                    .setPositiveButton("OK", null)
+                    .show();
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private String appVersion() {
+        try {
+            android.content.pm.PackageInfo i = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            return i.versionName + " (" + i.versionCode + ")";
+        } catch (Exception e) { return "?"; }
+    }
+
     @SuppressLint("MissingPermission")
     private void sendBt(PluginCall call) {
         String address = call.getString("address", "");
-        if (!BluetoothAdapter.checkBluetoothAddress(address)) { call.reject("No printer chosen", "NO_PRINTER"); return; }
+        if (!BluetoothAdapter.checkBluetoothAddress(address)) {
+            showDetails("App " + appVersion() + "\nSaved printer address is not valid: \"" + address + "\"\nTap Change printer and pick it again.");
+            call.reject("No printer chosen", "NO_PRINTER");
+            return;
+        }
         String bp = btProblem();
         if (bp != null) { call.reject(BT_MSG.get(bp), bp); return; }
         BluetoothAdapter a = adapter();
         byte[] data = payload(call);
         new Thread(() -> {
             BluetoothSocket s = null;
+            StringBuilder log = new StringBuilder();
+            log.append("App ").append(appVersion()).append(", Android ").append(Build.VERSION.SDK_INT).append('\n');
+            log.append("Printer address ").append(address).append('\n');
             try {
                 // cancelDiscovery needs BLUETOOTH_SCAN on Android 12+, which this app does not
-                // hold: without the try it threw before any connect, so every print failed
-                try { a.cancelDiscovery(); } catch (Exception ignored) {}
+                // hold, so it must never stop the print
+                try { a.cancelDiscovery(); } catch (Exception e) { log.append("cancelDiscovery: ").append(describe(e)).append('\n'); }
                 BluetoothDevice d = a.getRemoteDevice(address);
-                s = connectBt(d);
+                try {
+                    log.append("Name ").append(d.getName()).append(", bond ").append(d.getBondState())
+                       .append(", type ").append(d.getType()).append('\n');
+                } catch (Exception e) { log.append("device info: ").append(describe(e)).append('\n'); }
+                s = connectBt(d, log);
                 OutputStream out = s.getOutputStream();
                 out.write(data);
                 out.flush();
                 Thread.sleep(600); // let the printer take it all before the link closes
                 call.resolve();
             } catch (Exception e) {
+                log.append("Failed: ").append(describe(e));
+                showDetails(log.toString());
                 call.reject("Could not reach the printer. Check it is on, has paper and is near the phone.", "PRINT_FAILED");
             } finally {
                 try { if (s != null) s.close(); } catch (Exception ignored) {}
