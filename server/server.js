@@ -9,6 +9,7 @@ const { invoicePage } = require('./invoice');
 const otp = require('./otp');
 const upiAlerts = require('./upi-alerts');
 const backups = require('./backups');
+const logins = require('./logins');
 const { addSampleVisitors } = require('./sample-visitors');
 const { publicCopy } = require('./watermark');
 const fs = require('fs');
@@ -86,6 +87,7 @@ function createApp(store) {
 
   upiAlerts.routes(app, store, Models);
   backups.routes(app, store, Models);
+  logins.routes(app, store, Models); // login limits per outlet, one device per staff member
 
   /* ----- push alerts for the Admin app ----- */
   app.get('/api/push/status', (req, res) => res.json({ enabled: push.pushEnabled() }));
