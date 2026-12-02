@@ -33,6 +33,12 @@ Settings (in `.env`): `MONGODB_URI` (default `mongodb://localhost:27017/ChessyPi
 
 Demo logins: staff PINs Owner 1234, Cashier 1111, Kitchen 2222; customer 9825011111 with PIN 1234.
 
+**Login limits:** the admin sets "Max logins at once" on each outlet's card (Outlets screen). When that many
+devices are logged in at the outlet, the next login is refused until someone logs out. A staff member can be
+logged in on one device only; a second device is refused with the name of the device already in use. The admin
+is never limited, and Outlets › Logged-in devices lists every login with a Log out button. A device closed for
+15 minutes stops counting by itself. Limits need the online server (`server/logins.js`); the offline app has none.
+
 ## Mobile app
 
 `mobile/` holds an Android and iOS app built with [Capacitor](https://capacitorjs.com). Android

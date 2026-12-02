@@ -2721,7 +2721,7 @@ const APP_LINK='https://github.com/bhattsamp/Cheesy_Pizza/releases/download/andr
 const APP_ROLE=(/CheesyApp\/(customer|admin)/.exec(navigator.userAgent)||[])[1]||null;
 // Each outlet's staff link keeps its own login on this device, so two outlet tabs never log each other in or out
 const LKEY='cheesy_local_v1'+((location.pathname.match(/^\/staff\/([^\/?#]+)/)||[])[1]?':'+decodeURIComponent(location.pathname.match(/^\/staff\/([^\/?#]+)/)[1]).toLowerCase():'');
-const LOCAL_KEYS=['cur','mode','me','staffId','pick']; // pick: the outlet last chosen by hand, and on which staff link
+const LOCAL_KEYS=['cur','mode','me','staffId','pick','sess']; // sess: this device's login token (server/logins.js) // pick: the outlet last chosen by hand, and on which staff link
 const SYNCED=['sizes','outlets','menu','addons','offers','combos','extras','cats','users','customers','orders','upialerts'];
 const MAPS={addons:1,customers:1};
 let S,VER=0,SNAP={},pendingFlush=null,inFlight=0,syncQ=Promise.resolve();
@@ -4284,7 +4284,7 @@ document.addEventListener('pointerdown',()=>audioCtx(),{once:true,capture:true})
 // Auto lock: after the owner's chosen idle minutes a cashier or manager screen goes back to the PIN login
 let lastTouch=Date.now();['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{lastTouch=Date.now()},{capture:true,passive:true}));
 setInterval(()=>{if(!S||S.mode!=='pos')return;const su=staff(),m=+(cur()?.autoLock||0);if(!su||!m||su.role==='kitchen'||su.role==='rider')return;
-  if(Date.now()-lastTouch>m*60000){S.staffId=null;closeModal();save();render();toast('Locked after '+m+' minutes. Sign in with your PIN.')}},20000);
+  if(Date.now()-lastTouch>m*60000){endLogin();S.staffId=null;closeModal();save();render();toast('Locked after '+m+' minutes. Sign in with your PIN.')}},20000);
 function playTone(o){
   const c=alertCfg(o),vol=Math.max(0,Math.min(100,+c.vol||0))/100;if(!vol)return;
   if(c.tone==='custom'&&o.alertSound){try{if(ringAudio)ringAudio.pause();ringAudio=new Audio(o.alertSound);ringAudio.volume=vol;ringAudio.play().catch(()=>{})}catch(_){}return}
@@ -6213,7 +6213,7 @@ document.addEventListener('change',async e=>{const t=e.target,d=t.dataset||{};
 
 function vOutlets(){const own=staff()?.role==='owner';
   const off=S.outlets.filter(o=>!isLive(o)&&o.visible!==false);const tab=U.outTab==='inactive'?'inactive':'active';
-  const head=`<div class="ph1"><h2>Outlets</h2><div class="seg"><button data-act="out-tab" data-v="active" aria-pressed="${tab==='active'}">Active · ${liveOutlets().length}</button><button data-act="out-tab" data-v="inactive" aria-pressed="${tab==='inactive'}">Inactive · ${off.length}</button></div><span class="muted small">Each outlet has its own order numbers, kitchen, counter, riders and day sale</span></div>`;
+  const head=`<div class="ph1"><h2>Outlets</h2><div class="seg"><button data-act="out-tab" data-v="active" aria-pressed="${tab==='active'}">Active · ${liveOutlets().length}</button><button data-act="out-tab" data-v="inactive" aria-pressed="${tab==='inactive'}">Inactive · ${off.length}</button></div><span class="muted small">Each outlet has its own order numbers, kitchen, counter, riders and day sale</span>${own?'<span class="grow"></span><button class="btn sm" data-act="lgn-open">Logged-in devices</button>':''}</div>`;
   if(tab==='inactive')return head+`<div class="grid">${off.map(o=>{const n=S.orders.filter(x=>x.outletId===o.id).length;return `<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
     <div class="row"><span class="chip t num">Code ${esc(o.code)}</span><span class="chip">Inactive</span></div>
     <b>${esc(o.name)}</b><span class="small muted">${esc(o.area||'')}</span>
@@ -6236,6 +6236,9 @@ function vOutlets(){const own=staff()?.role==='owner';
     <div class="row"><div class="field grow"><label for="olt1-${o.id}">First tap</label><input class="inp" id="olt1-${o.id}" data-ou="${o.id}" data-f="lt1" value="${esc(o.lt1||'')}" placeholder="L&amp;T" maxlength="20" ${own?'':'readonly'}></div>
     <div class="field grow"><label for="olt2-${o.id}">Second tap</label><input class="inp" id="olt2-${o.id}" data-ou="${o.id}" data-f="lt2" value="${esc(o.lt2||'')}" placeholder="Super L&amp;T" maxlength="20" ${own?'':'readonly'}></div></div>
     <span class="small muted">The tag button on the order screen. It shows beside the name on the till, kitchen and order screens only, never on a bill, KOT or WhatsApp. ${own?'':'Only the owner can change the wording.'}</span>
+    ${own?`<div class="grp-h">Logins</div>
+    <div class="row" style="align-items:flex-end"><div class="field"><label for="oml-${o.id}">Max logins at once</label><input class="inp num" type="number" min="0" max="99" inputmode="numeric" id="oml-${o.id}" data-ou="${o.id}" data-f="maxLogins" value="${+o.maxLogins||''}" placeholder="No limit" style="max-width:120px"></div><button class="btn sm" data-act="lgn-open">See who is logged in</button></div>
+    <span class="small muted">How many devices can be logged in at this outlet together. When it is full, the next login is refused until someone logs out. Blank = no limit. The admin is never counted. A staff member can be logged in on one device only.</span>`:''}
     <div class="grp-h">Till options</div>
     <label class="opt"><input type="checkbox" data-poscoupon="${o.id}" ${o.posCoupon?'checked':''} ${own?'':'disabled'}> Show the coupon code box on the New order screen</label>
     <div class="grp-h">Bill & GST details</div>
@@ -6536,7 +6539,7 @@ document.addEventListener('click',e=>{
       S.sizes.push({id,label,pcs});save();toast(label+' size added · now set prices');render();break}
     case 'del-size':{const id=el.dataset.id;S.sizes=S.sizes.filter(s=>s.id!==id);save();render();break}
     case 'qr-save':{const o=S.outlets.find(x=>x.id===el.dataset.o);if(o)qrPoster(o);break}
-    case 'use-outlet':S.cur=el.dataset.id;save();render();break;
+    case 'use-outlet':S.cur=el.dataset.id;save();render();loginPing();break;
     case 'out-tab':U.outTab=el.dataset.v;render();break;
     case 'outlet-off':{const o=S.outlets.find(x=>x.id===el.dataset.id);if(!o||staff()?.role!=='owner')break;if(isMainOutlet(o)){toast('The main outlet cannot be made inactive');break}
       askConfirm('Make '+o.name+' inactive?','It leaves the outlet list, POS and customer site. You can turn it back on, or delete it, from the Inactive tab.','Make inactive',()=>{
@@ -6595,7 +6598,8 @@ document.addEventListener('input',e=>{
     if(!UPI_RE.test(v)){if(hint)hint.innerHTML='<span style="color:var(--bad)">Enter a UPI ID like name@okaxis. Not saved yet.</span>';return}
     const had=!!o.upi;o.upi=v;save();if(hint)hint.textContent='Saved. Customers of this branch now pay to '+v+'.';
     if(!had)return render();const q=document.querySelector(`#oqr-${o.id}`);if(q){const d=q.querySelector('[data-qr]');d.dataset.qr=shopQr(o);drawQr(d);q.querySelector('.num').textContent=v}return}
-  if(t.dataset.ou&&['legal','gstin','fssai','area','review','ownerPhone','lt1','lt2'].includes(t.dataset.f)&&staff()?.role!=='owner')return;
+  if(t.dataset.ou&&['legal','gstin','fssai','area','review','ownerPhone','lt1','lt2','maxLogins'].includes(t.dataset.f)&&staff()?.role!=='owner')return;
+  if(t.dataset.ou&&t.dataset.f==='maxLogins'){const o=S.outlets.find(x=>x.id===t.dataset.ou),n=Math.max(0,Math.min(99,Math.floor(+t.value||0)));if(!o)return;if(n)o.maxLogins=n;else delete o.maxLogins;save();return}
   if(t.dataset.ou&&t.dataset.f==='gstin'){t.value=t.value.toUpperCase().replace(/[^0-9A-Z]/g,'')}
   if(t.dataset.ou&&t.dataset.f==='ownerPhone'){t.value=t.value.replace(/\D/g,'').slice(0,10)}
   if(t.dataset.ou){const o=S.outlets.find(x=>x.id===t.dataset.ou);o[t.dataset.f]=t.value;save();document.getElementById('outletSel').innerHTML=liveOutlets().map(o=>`<option value="${o.id}" ${o.id===cur().id?'selected':''}>${esc(o.name)}</option>`).join('')}
@@ -6637,7 +6641,7 @@ document.addEventListener('change',e=>{
   if(t.dataset.al&&staff()?.role==='owner'){const o=S.outlets.find(x=>x.id===t.dataset.al);const c=alertCfg(o);c[t.dataset.f]=t.type==='checkbox'?t.checked:t.dataset.f==='vol'?+t.value:t.value;o.alert=c;save();render();if(t.dataset.f!=='loop')playTone(o);toast('Alert saved')}
   if(t.dataset.alsnd&&t.files[0]&&staff()?.role==='owner'){const o=S.outlets.find(x=>x.id===t.dataset.alsnd),f=t.files[0];
     if(f.size>1048576){toast('That sound is over 1 MB. Pick a shorter one.')}else{const r=new FileReader();r.onload=()=>{o.alertSound=r.result;o.alert={...alertCfg(o),tone:'custom'};save();render();playTone(o);toast('Ringtone saved')};r.readAsDataURL(f)}}
-  if(t.id==='outletSel'||t.dataset.outsel!=null){S.cur=t.value;S.pick={link:STAFF_CODE,id:t.value};save();pushOutlet();U.pos.cart=[];render();toast('Switched to '+cur().name)}
+  if(t.id==='outletSel'||t.dataset.outsel!=null){S.cur=t.value;S.pick={link:STAFF_CODE,id:t.value};save();pushOutlet();U.pos.cart=[];render();toast('Switched to '+cur().name);loginPing()}
   if(t.id==='od-date'&&t.value){U.ordersDate=t.value===today()?null:t.value;render()}
   if(t.id==='sd-date'&&t.value){U.salesDate=t.value===today()?null:t.value;render()}
   if((t.id==='rep-from'||t.id==='rep-to')&&t.value){const R=repU(),[a,b]=repRange(R);R.from=a;R.to=b;R[t.id==='rep-from'?'from':'to']=t.value;R.p='custom';render()}
@@ -7349,8 +7353,59 @@ function lgKey(k){
   if(!L.uid){L.err='Choose your name first.';render();return}
   if(L.busy)return;if(k==='C')L.buf='';else if(k==='←')L.buf=L.buf.slice(0,-1);else if(L.buf.length<4)L.buf+=k;L.err='';
   if(L.buf.length===4&&!L.busy){const u=S.users.find(x=>x.id===L.uid);L.busy=true;
-    api('/api/auth/staff',{id:L.uid,pin:L.buf}).then(r=>{if(r.ok&&u){S.staffId=u.id;if(!U.lockOutlet&&!worksAt(u,S.cur)){const ok=liveOutlets().find(o=>worksAt(u,o.id));if(ok)S.cur=ok.id}pushLogin(L.buf);L.uid=null;saveLocal();U.pos.tab=ROLE_TABS[u.role][0];toast('Welcome, '+u.name)}else L.err='Wrong PIN. Try again.'},()=>{L.err='Could not reach the server.'}).finally(()=>{L.buf='';L.busy=false;render()})}
+    // The login counts against the outlet it opens on, so pick that outlet first
+    let at=S.cur;if(!U.lockOutlet&&u&&!worksAt(u,at)){const ok=liveOutlets().find(o=>worksAt(u,o.id));if(ok)at=ok.id}
+    loginApi(L.uid,L.buf,at).then(r=>{if(r.ok&&u){S.staffId=u.id;S.sess=r.token||null;S.cur=at;pushLogin(L.buf);L.uid=null;saveLocal();U.pos.tab=ROLE_TABS[u.role][0];toast('Welcome, '+u.name)}else L.err=r.error||'Wrong PIN. Try again.'},()=>{L.err='Could not reach the server.'}).finally(()=>{L.buf='';L.busy=false;render()})}
   render();
+}
+/* ----- Login limits (server/logins.js): the admin caps logins per outlet, and one staff member can't be
+   logged in on two devices. This device checks in every minute; the server answers whether it is still logged in. */
+const DEVICE_ID=(()=>{try{let d=localStorage.getItem('cheesy_device');if(!d){d=uid('d');localStorage.setItem('cheesy_device',d)}return d}catch(_){return uid('d')}})();
+const deviceLabel=()=>{const ua=navigator.userAgent;if(APP_ROLE==='admin')return 'Admin app'+(/Android/.test(ua)?' (Android)':'');
+  const os=/Android/.test(ua)?'Android':/iPhone|iPad/.test(ua)?'iPhone/iPad':/Windows/.test(ua)?'Windows':/Mac OS/.test(ua)?'Mac':/Linux/.test(ua)?'Linux':'';
+  const br=/Edg\//.test(ua)?'Edge':/Chrome\//.test(ua)?'Chrome':/Firefox\//.test(ua)?'Firefox':/Safari\//.test(ua)?'Safari':'Browser';return br+(os?' on '+os:'')};
+const noLoginApi=e=>/HTTP 404|Not in the preview/.test(String(e&&e.message)); // an older server or the offline app: no limits
+function loginApi(id,pin,outletId){
+  return api('/api/auth/login',{id,pin,outletId,device:DEVICE_ID,label:deviceLabel()}).catch(e=>{if(!noLoginApi(e))throw e;return api('/api/auth/staff',{id,pin}).then(r=>({ok:r.ok,token:null}))})}
+function endLogin(){const t=S.sess;S.sess=null;if(t)api('/api/auth/logout',{token:t}).catch(()=>{})}
+let pingBusy=false,pingOff=false;
+async function loginPing(){
+  if(pingOff||pingBusy||!S||!U.booted)return;
+  if(!S.staffId){if(S.sess){endLogin();saveLocal()}return}
+  pingBusy=true;const sid=S.staffId,at=S.cur;
+  try{const r=await api('/api/auth/ping',{token:S.sess,staffId:sid,outletId:at,device:DEVICE_ID,label:deviceLabel()});
+    if(S.staffId!==sid)return; // logged out or changed person while asking
+    if(r.ok){S.sess=r.token||S.sess;
+      if(r.stay&&S.cur===at&&S.outlets.some(o=>o.id===r.stay)){S.cur=r.stay;U.pos.cart=[];toast(r.error,7000);render()}
+      saveLocal();return}
+    // Logged out by the admin, or no room any more: back to the PIN screen with the reason
+    pushLogout();try{riderStop()}catch(_){}S.staffId=null;S.sess=null;closeModal();save();L.err=r.error||'Please log in again.';render();toast(L.err,7000);
+  }catch(e){if(noLoginApi(e))pingOff=true}finally{pingBusy=false}
+}
+setInterval(loginPing,60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loginPing()});
+// The admin's list of logged-in devices, with Log out buttons
+function openLogins(){
+  let data=null,err='',first=true;
+  const ago=ms=>{const m=Math.round(ms/60000);return m<1?'now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
+  const load=()=>api('/api/auth/sessions',{token:S.sess}).then(r=>{data=r;err='';draw()},e=>{err=noLoginApi(e)?'Login limits need the online server.':e.message||'Could not reach the server.';draw()});
+  const draw=()=>{if(!first&&!mroot.innerHTML)return;first=false; // closed meanwhile: stay closed
+    const ls=(data&&data.logins)||[];
+    const rows=o=>{const mine=ls.filter(x=>x.outletId===o.id),max=+o.maxLogins||0,used=mine.filter(x=>x.role!=='owner').length;
+      return `<div class="grp-h" style="display:flex;align-items:center;gap:8px">${esc(o.name)}<span class="chip${max&&used>=max?' bad':''} num">${used}${max?' of '+max:''} logged in</span><span class="grow"></span>${used?`<button class="btn sm bad" data-act="lgn-kick-o" data-v="${o.id}">Log out all</button>`:''}</div>
+      ${mine.map(x=>`<div class="row" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#eee)"><div class="grow"><b>${esc(x.name)}</b> <span class="small muted">${ROLES[x.role]||''}${x.me?' · this device':''}</span><div class="small muted">${esc(x.label||'Device')}${x.ip?' · '+esc(x.ip):''} · since ${fmtTime(x.since)} · seen ${ago(Date.now()-x.seen)}</div></div>${x.me?'':`<button class="btn sm" data-act="lgn-kick" data-v="${esc(x.id)}">Log out</button>`}</div>`).join('')||'<div class="small muted">Nobody logged in</div>'}`};
+    const outs=liveOutlets(),other=ls.filter(x=>!outs.some(o=>o.id===x.outletId));
+    showModal(`<div class="mh"><h3>Logged-in devices</h3><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <div class="mb">${err?`<div class="msg-bad">${esc(err)}</div>`:!data?'<div class="small muted">Loading…</div>':`
+      <div class="small muted">Each outlet's limit is set on its card below ("Max logins at once"). The admin is not counted. A device that has been closed for ${data.staleMin} minutes stops counting by itself.</div>
+      ${outs.map(rows).join('')}${other.length?rows({id:other[0].outletId,name:'Other'}):''}`}
+      <div class="row" style="gap:8px;margin-top:10px"><button class="btn grow" data-act="lgn-load">Refresh</button><button class="btn pri grow" data-act="close">Done</button></div></div>`,
+    {onAct:(act,el)=>{
+      if(act==='lgn-load'){load();return true}
+      if(act==='lgn-kick'||act==='lgn-kick-o'){const body=act==='lgn-kick'?{id:el.dataset.v}:{outletId:el.dataset.v};
+        api('/api/auth/kick',{token:S.sess,...body}).then(r=>{toast(r.ended?(r.ended===1?'1 device logged out':r.ended+' devices logged out'):'Already logged out');load()},e=>toast(e.message||'Could not reach the server'));return true}
+      return false}})};
+  draw();loginPing().finally(load);
 }
 // Who the signed-in person may manage: the main owner everyone; an outlet owner the staff of their outlets below them
 const myOutlets=()=>{const su=staff();return su&&su.role==='owner'?liveOutlets():liveOutlets().filter(o=>su&&(su.outlets||[]).includes(o.id))};
@@ -7450,7 +7505,8 @@ document.addEventListener('click',e=>{
     case 'spin':doSpin();break;
     case 'copyref':{const t=el.dataset.t;try{navigator.clipboard.writeText(t).then(()=>toast('Copied'),()=>toast('Copy blocked — code: '+me().ref))}catch(_){toast('Code: '+me().ref)}break}
     case 'scratch-reveal':revealScratch(el.dataset.id);break;
-    case 'lock':askConfirm('Log out?',APP_ROLE==='admin'?'This phone will stop ringing for new orders until someone logs in again.':'You will need your PIN to log in again.','Log out',()=>{pushLogout();riderStop();S.staffId=null;save();render()});break;
+    case 'lock':askConfirm('Log out?',APP_ROLE==='admin'?'This phone will stop ringing for new orders until someone logs in again.':'You will need your PIN to log in again.','Log out',()=>{pushLogout();riderStop();endLogin();S.staffId=null;save();render()});break;
+    case 'lgn-open':if(staff()?.role==='owner')openLogins();break;
     case 'lg-user':L.uid=el.dataset.v;L.buf='';L.err='';render();break;
     case 'lg-key':lgKey(el.dataset.v);break;
     case 'add-user':{const u={id:uid('u'),name:'New staff',role:'cashier'};setPin(u,'0000');S.users.push(u)}save();render();break;
@@ -7516,7 +7572,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-wa1]');if(
     if(o&&isLive(o)){S.cur=keep?pk.id:o.id;U.lockOutlet=o.id;const su=staff();if(su&&!worksAt(su,o.id))S.staffId=null}else if(STAFF_CODE)S.staffId=null;save()}
   try{const k=JSON.parse(sessionStorage.getItem('cp-ptr')||'null');
     if(k){const su=staff();if(k.tab&&su&&ROLE_TABS[su.role].includes(k.tab))U.pos.tab=k.tab;if(k.pv)U.pubView=k.pv;if(k.acc)U.accTab=k.acc;if(k.cat)U.pos.cat=k.cat}}catch(_){}
-  U.booted=1;render();startPolling();introDone();
+  U.booted=1;render();startPolling();introDone();loginPing();
   if(S.staffId&&pushTok())pushSetup(); // keeps this phone's alert sign-up current
   cpushSetup();
   setTimeout(autoPerms,2500);
