@@ -229,7 +229,9 @@ public class ThermalPrinterPlugin extends Plugin {
         new Thread(() -> {
             BluetoothSocket s = null;
             try {
-                a.cancelDiscovery();
+                // cancelDiscovery needs BLUETOOTH_SCAN on Android 12+, which this app does not
+                // hold: without the try it threw before any connect, so every print failed
+                try { a.cancelDiscovery(); } catch (Exception ignored) {}
                 BluetoothDevice d = a.getRemoteDevice(address);
                 s = connectBt(d);
                 OutputStream out = s.getOutputStream();
